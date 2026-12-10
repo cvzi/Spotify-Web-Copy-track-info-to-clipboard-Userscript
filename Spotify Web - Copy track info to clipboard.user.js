@@ -49,10 +49,10 @@
 // @description:nl       Voegt een item toe aan het contextmenu dat de geselecteerde songnaam en artiest naar het klembord kopieert
 // @namespace            https://openuserjs.org/users/cuzi
 // @icon                 https://open.spotify.com/favicon.ico
-// @version              27
+// @version              28
 // @license              MIT
 // @copyright            2020, cuzi (https://openuserjs.org/users/cuzi)
-// @require              https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js
+// @require              https://code.jquery.com/jquery-4.1.0.js
 // @grant                GM.setClipboard
 // @grant                GM_setClipboard
 // @match                https://open.spotify.com/*
@@ -286,35 +286,31 @@
     if (artist.length === 0 && $row.hasClass('now-playing')) {
       artist = $row.find('.ellipsis-one-line>.ellipsis-one-line').eq(1)
     }
-    if (artist.length === 0 && title.length === 0 && $row.find('[data-testid="nowplaying-track-link"]')) {
-      title = $row.find('[data-testid="nowplaying-track-link"]')
-      artist = $row.find('[data-testid="nowplaying-artist"]')
+    if ($row.find('[data-testid="now-playing-widget-v2-byline"] a[href*="/artist/"]').length > 0) {
+      // Now playing bar
+      artist = $row.find('[data-testid="now-playing-widget-v2-byline"] a[href*="/artist/"]')
+      title = $row.find('a[data-testid="context-item-link"]')
     }
+
+    // Queue sidebar
+    if (artist.length === 0 && $row.find('[data-encore-id=listRowSubtitle]').length > 0) {
+      title = $row.find('[data-encore-id=listRowTitle]')
+      artist = $row.find('[data-encore-id=listRowSubtitle] a[href*="/artist/"]')
+      if (artist.length === 0) {
+        artist = $row.find('[data-encore-id=listRowSubtitle]')
+      }
+    }
+
+    // Now playing sidebar
+    if (artist.length === 0 && $row.parents('#Desktop_PanelContainer_Id').length > 0) {
+      const nowPlayingSidebar = $row.parents('#Desktop_PanelContainer_Id')
+      title = nowPlayingSidebar.find('a[draggable=true][href*="/album/"],a[draggable=true][href*="/track/"]')
+      artist = nowPlayingSidebar.find('a[draggable=true][href*="/artist/"]')
+    }
+
     if (artist.length === 0) {
       if ($row.find('.second-line').length !== 0) {
         artist = $row.find('.second-line') // in playlist
-      }
-      if ($row.parents('.now-playing').length !== 0) {
-        // Now playing bar
-        $row = $($row.parents('.now-playing')[0])
-        if ($row.find('.ellipsis-one-line a[href*="/artist/"]').length !== 0) {
-          artist = $row.find('.ellipsis-one-line a[href*="/artist/"]')
-          title = $row.find('a[data-testid="nowplaying-track-link"]')
-        }
-      }
-      if ($row.parents('.Root [data-testid="now-playing-bar"]').length !== 0) {
-        // New: Now playing bar 2021-09
-        $row = $($row.parents('.Root [data-testid="now-playing-bar"]')[0])
-        if ($row.find('.ellipsis-one-line a[href*="/artist/"],.standalone-ellipsis-one-line a[href*="/artist/"]').length !== 0) {
-          artist = $row.find('.ellipsis-one-line a[href*="/artist/"],.standalone-ellipsis-one-line a[href*="/artist/"]')
-          title = $row.find('.ellipsis-one-line a[href*="/album/"],.ellipsis-one-line a[href*="/track/"],.standalone-ellipsis-one-line a[href*="/album/"],.standalone-ellipsis-one-line a[href*="/track/"]')
-        } else if ($row.find('[data-testid="context-item-info-artist"]').length !== 0) {
-          artist = $row.find('a[data-testid="context-item-info-artist"][href*="/artist/"],[data-testid="context-item-info-artist"] a[href*="/artist/"]')
-          title = $row.find('[data-testid="context-item-info-title"] a[href*="/album/"],[data-testid="context-item-info-title"] a[href*="/track/"]')
-        } else if ($row.find('a[href*="/artist/"],a[href*="/album/"],a[href*="/track/"]').length > 1) {
-          artist = $row.find('a[href*="/artist/"]')
-          title = $row.find('a[href*="/album/"],a[href*="/track/"]')
-        }
       }
 
       if (artist.length === 0 && $row.find('[class*="ListRowTitle__ListRowText"]').length !== 0) {
@@ -337,30 +333,24 @@
         if (title.length === 0) {
           title = $(artistGridCell.parent().parent().find('span')[0])
         }
-        if (artist.has(title)) {
-          // title is child of artist, so it's the same node, the real title is somewhere else
-          // This happens on album page
-          if (artist.parent().parent().find('div.standalone-ellipsis-one-line').length) {
-            title = $(artist.parent().parent().find('div.standalone-ellipsis-one-line')[0])
-          }
-        }
       }
 
       const artistContent = $('.content.artist>div h1')
-      if (artistContent.length > 0) {
+      if (artistContent.length > 0 && artist.length === 0) {
         // Artist page
         artist = artistContent[0].textContent
       }
       const artistPageHeader = $('main>section[data-testid="artist-page"] [data-testid="adaptiveEntityTitle"]')
-      if (artistPageHeader.length > 0) {
+      if (artistPageHeader.length > 0 && artist.length === 0) {
         // Artist page
         artist = artistPageHeader[0].textContent
       }
     }
 
-    if (artist.length === 0 && document.location.pathname.startsWith('/track/')) {
+    if (title.length === 0 && artist.length === 0 && document.location.pathname.startsWith('/track/')) {
       // Single track page
       artist = $('section [data-testid="creator-link"][href*="/artist/"]')
+      title = $('[data-testid=entityTitle] h1')
     }
 
     if (title && artist) {
@@ -411,20 +401,24 @@
       // Create context menu entry
       let entry = menu.find('.gmcopytrackinfo')
       if (entry.length === 0 || !entry[0]) {
-        const liButton = menu.find('li button')
-        let li = $(liButton[0]).parent()
-        if (liButton.length > 4) {
-          li = $(liButton[4]).parent()
-        }
+        const menuRow = menu.find('[data-encore-id="menu"] [data-encore-id="menuRow"]')
+
+        // Add a divider before the new entry
+        menu.find('[data-encore-id=menuDivider]').clone().appendTo(menuRow.parent())
+
         entry = $(`
-        <li role="presentation">
-          <button role="menuitem" tabindex="-1">
-            <div style="filter: grayscale(100%);font-size: 1.2rem;padding: 0px;margin: 0px 0px 0px -0.5rem;">🍝</div>
-            <span as="span" dir="auto" style="flex:1">${menuString}</span>
-          </button>
-        </li>`)
-          .appendTo(li.parent())
-          .click(function (ev) {
+          <div data-encore-id="menuRow" data-row-size="small" role="menuitem" tabindex="-1">
+            <div class="d1" style="overflow:visible">
+              <div style="filter: grayscale(100%);transform: scale(1.4);">🍝</div>
+            </div>
+            <div class="d2">
+              <span dir="auto">
+              ${menuString}
+              </span>
+            </div>
+          </div>`)
+          .appendTo(menuRow.parent())
+          .on('click', function (ev) {
             // Copy string to clipboard
             const s = entry.data('gmcopy')
             if (typeof GM_setClipboard !== 'undefined') { // eslint-disable-line camelcase
@@ -434,28 +428,36 @@
             } else {
               navigator.clipboard.writeText(s)
             }
-            menu.parent().remove()
+
+            // Close menu
+            document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+
+            // Show modal alert
             let infoString = s
             if (s.split('\n').length > 2) {
               infoString = s.split('\n').slice(0, 2).join('\n') + '\n...'
             }
             showInfo(copiedString.replace('%s', infoString))
           })
-          .mouseenter(function () {
-            // Find the buttons that are currently not expanded
-            const buttons = Array.from(document.querySelectorAll('#context-menu button[role=menuitem]:not([aria-expanded])'))
-            // Remove the ones that are inside a submenu
-            const buttonsFirstLevel = buttons.filter(button => $(button).parents('ul').length === 1)
-            if (buttonsFirstLevel.length > 0) {
-              // Fire mouseover event on the first button to close the other submenus
-              buttonsFirstLevel[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-            }
+          .on('mouseenter', function () {
+            // Unselect all other entries in the menu
+            $(this.parentNode).find('[data-hovered]').removeAttr('data-hovered')
+            $(this.parentNode).find('[data-focused]').removeAttr('data-focused')
+
+            this.dataset.hovered = 'true'
+            this.dataset.focused = 'true'
           })
+          .on('mouseleave', function () {
+            delete this.dataset.hovered
+            delete this.dataset.focused
+          })
+
         // Copy classes from an existing entry
-        entry.attr('class', li.attr('class'))
+        entry.attr('class', menuRow.attr('class'))
         entry.addClass('gmcopytrackinfo')
-        entry.find('button').attr('class', li.find('button').attr('class'))
-        entry.find('button span').attr('class', li.find('button span').attr('class'))
+        entry.find('.d1').attr('class', menuRow.find('>div').eq(0).attr('class'))
+        entry.find('.d2 span').attr('class', menuRow.find('>div').eq(1).find('span').attr('class'))
+        entry.find('.d2').attr('class', menuRow.find('>div').eq(1).attr('class'))
       }
       entry.data('gmcopy', prettyString)
       menu.css('margin-top', '-26px')
@@ -472,6 +474,9 @@
 
   let lastNode = null
   const searchForOpenContextMenu = function () {
+    if (!document.querySelector('#context-menu [data-encore-id=menuRow]')) {
+      return
+    }
     const node = document.querySelector('[data-context-menu-open]')
     if (node && node !== lastNode) {
       lastNode = node
@@ -481,7 +486,7 @@
 
   const bindEvents = function () {
     // Remove all events and then reattach them
-    $('*[data-testid="tracklist-row"],.now-playing,*[data-testid="now-playing-widget"]').unbind('.gmcopytrackinfo').bind('contextmenu.gmcopytrackinfo', onContextMenu)
+    $('*[data-testid="tracklist-row"],[data-testid="now-playing-widget-v2"]').off('.gmcopytrackinfo').on('contextmenu.gmcopytrackinfo', onContextMenu)
   }
 
   window.setTimeout(bindEvents, 500)
